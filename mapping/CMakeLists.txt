@@ -7,6 +7,8 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(common_types REQUIRED)
+find_package(common_utils REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -19,7 +21,7 @@ find_package(rosidl_default_generators REQUIRED)
 
 # 2. 声明要生成的消息文件
 rosidl_generate_interfaces(${PROJECT_NAME}
-        "msg/Map.msg"  # 你的自定义消息文件
+        "msg/Robots.msg"  # 你的自定义消息文件
         DEPENDENCIES builtin_interfaces std_msgs  # 依赖的基础消息
 )
 
@@ -28,6 +30,8 @@ ament_export_dependencies(rosidl_default_runtime)
 
 add_executable(mapping_node src/mapping_node.cpp)
 ament_target_dependencies(mapping_node
+        common_types
+        common_utils
         rclcpp
         geometry_msgs
         std_msgs
