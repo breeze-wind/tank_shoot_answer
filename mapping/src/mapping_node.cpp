@@ -3,41 +3,48 @@
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "opencv2/opencv.hpp"
+#include "mapping/msg/robots.hpp"  // 自定义消息头文件（自动生成）
+#include "std_msgs/msg/header.hpp"
 #include <vector>
+ #include"common_types/robot_types.hpp"
+ #include"common_types/poi_types.hpp"
+#include "common_utils/math_utils.hpp"
 
-enum POIType {
-    SUPPLY_ZONE = 0,
-    TELEPORT_OUTSIDE_TO_CODE_OUTSIDE,
-    TELEPORT_OUTSIDE_TO_CODE_CODE,
-    TELEPORT_CODE_TO_OUTSIDE_CODE,
-    TELEPORT_CODE_TO_OUTSIDE_OUTSIDE,
-    CODE_ZONE,
-    UNKNOWN_POI
-};
-struct PointOfInterest {
-    POIType type;
-    cv::Rect roi;
-    cv::Point2f center;
-};
-struct robot {
-    cv::Point2f position;
-    int blood=100;
-    int bullet=0;
-    bool isalive=false;
-};
-
-// 自定义导航地图结构体
-struct NavigationMap {
-    std::vector<PointOfInterest> poi_list;
-    cv::Mat occupancy_grid;
-    robot self_robot;
-    robot enemy_robot_1;
-    robot enemy_robot_2;
-    robot enemy_guard;
-};
-double distance_from_point_to_point_mhd(const cv::Point2f point, const cv::Point2f center) {
-    return fabs(point.x-center.x)+fabs(point.y-center.y);
-}
+//Robots.msg中type:1=己方机器人，2=地方自动机器人，3=敌方守卫
+// enum POIType {
+//     SUPPLY_ZONE = 0,
+//     TELEPORT_OUTSIDE_TO_CODE_OUTSIDE,
+//     TELEPORT_OUTSIDE_TO_CODE_CODE,
+//     TELEPORT_CODE_TO_OUTSIDE_CODE,
+//     TELEPORT_CODE_TO_OUTSIDE_OUTSIDE,
+//     CODE_ZONE,
+//     UNKNOWN_POI
+// };
+// struct PointOfInterest {
+//     POIType type;
+//     cv::Rect roi;
+//     cv::Point2f center;
+// };
+// struct robot {
+//     cv::Point2f position;
+//     int blood=100;
+//     int bullet=0;
+//     bool isalive=false;
+// };
+//
+// // 自定义导航地图结构体
+// struct NavigationMap {
+//     std::vector<PointOfInterest> poi_list;
+//     cv::Mat occupancy_grid;
+//     robot self_robot;
+//     robot enemy_robot_1;
+//     robot enemy_robot_2;
+//     robot enemy_guard;
+// };
+// double distance_from_point_to_point_mhd(const cv::Point2f point, const cv::Point2f center) {
+//     return fabs(point.x-center.x)+fabs(point.y-center.y);
+// }
+static bool is_image_saved = true;//存没存过照片（调为true后就不存了）
 
 class MapParser : public rclcpp::Node {
 public:
@@ -49,6 +56,9 @@ public:
                 process_image(msg);
             });
         map_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>("occupancy_grid", 10);
+        robots_pub_ = create_publisher<mapping::msg::Robots>(
+            "/robots", rclcpp::QoS(10));
+
 
         // 2. 初始化制图检测参数（可根据实际场景调整）
         obstacle_ratio_threshold_ = 0.3;    // 障碍物占比阈值：≥0.1%视为合格地图
@@ -131,9 +141,12 @@ private:
                    cv::Scalar(0, 0, 50),    // 低饱和度+中等亮度
                    cv::Scalar(180, 50, 150),
                    gray_mask);
+        // 新增：腐蚀 + 膨胀（先腐蚀再膨胀，可去除小噪声并保持形状）
+        cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(50,50)); // 结构元素大小可调整
+        cv::erode(gray_mask, gray_mask, kernel);   // 腐蚀：消除小的白色噪声
+        cv::dilate(gray_mask, gray_mask, kernel);  // 膨胀：恢复目标区域的大小
 
-        // 2. 形态学操作增强矩形特征
-        cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5,5));
+        // 2. 形态学操作增强矩形特征（膨胀在这里）
         cv::morphologyEx(gray_mask, gray_mask, cv::MORPH_CLOSE, kernel);
 
         // 3. 轮廓检测+几何验证
@@ -143,37 +156,37 @@ private:
         for (auto& contour : contours) {
             // 3.1 面积过滤 (200-2000像素范围)
             double area = cv::contourArea(contour);
-            if (area < 200 || area > 2000) continue;
+            if (area < 200 || area > 200000){RCLCPP_INFO(get_logger(), "密码区面积过滤失败，面积：%.2f", area); continue;}
 
             // 3.2 矩形度验证 (0.85以上认为是矩形)
             cv::Rect bbox = cv::boundingRect(contour);
             double rect_ratio = area / (bbox.width * bbox.height);
-            if (rect_ratio < 0.85) continue;
+            if (rect_ratio < 0.85){RCLCPP_INFO(get_logger(), "密码区矩形度过滤失败，矩形度：%.2f", rect_ratio); continue;}
 
-            // 3.3 中空验证（内部灰度突变检测）
-            cv::Mat roi = hsv_frame(bbox);
-            cv::Mat inner_region = roi(cv::Rect(roi.cols/4, roi.rows/4, roi.cols/2, roi.rows/2));
-            cv::Scalar inner_mean = cv::mean(inner_region);
-
-            // 内部区域亮度应明显不同（V通道差异>40）
-            cv::Scalar outer_mean = cv::mean(roi);
-            if (abs(inner_mean[2] - outer_mean[2]) < 40) continue;
+            // // 3.3 中空验证（内部灰度突变检测）
+            // cv::Mat roi = hsv_frame(bbox);
+            // cv::Mat inner_region = roi(cv::Rect(roi.cols/4, roi.rows/4, roi.cols/2, roi.rows/2));
+            // cv::Scalar inner_mean = cv::mean(inner_region);
+            //
+            // // 内部区域亮度应明显不同（V通道差异>40）
+            // cv::Scalar outer_mean = cv::mean(roi);
+            // if (abs(inner_mean[2] - outer_mean[2]) < 40){RCLCPP_INFO(get_logger(), "密码区中空验证失败，内部亮度：%.2f，外部亮度：%.2f", inner_mean[2], outer_mean[2]); continue;}
 
             // 4. 位置验证（位于图像中心区域）
             cv::Point center = cv::Point(bbox.x + bbox.width/2, bbox.y + bbox.height/2);
-            bool is_central = (center.x > hsv_frame.cols*0.3 && center.x < hsv_frame.cols*0.7) &&
-                            (center.y > hsv_frame.rows*0.3 && center.y < hsv_frame.rows*0.7);
+            bool is_central = (center.x > hsv_frame.cols*0.16 && center.x < hsv_frame.cols*0.94) &&
+                            (center.y > hsv_frame.rows*0.16 && center.y < hsv_frame.rows*0.94);
 
             if (is_central) {
                 map.poi_list.push_back({
-                    CODE_ZONE,
+                    POIType::CODE_ZONE,
                     bbox,
                     center
                 });
-                RCLCPP_INFO(get_logger(), "密码区确认 @ (%d,%d) 尺寸: %dx%d (中空度: %.1f)",
-                          center.x, center.y, bbox.width, bbox.height,
-                          abs(inner_mean[2] - outer_mean[2]));
+                RCLCPP_INFO(get_logger(), "密码区确认 @ (%d,%d) 尺寸: %dx%d ",
+                          center.x, center.y, bbox.width, bbox.height);
             }
+
         }
     }
 
@@ -268,6 +281,7 @@ private:
             // 6. 打印日志（你的原有逻辑）
             RCLCPP_INFO(rclcpp::get_logger("detect_node"), "己方机器人坐标：(%.2f, %.2f)，面积：%.2f",
                         static_cast<double>(center.x), static_cast<double>(center.y), max_area);
+
         } else {
             // 未找到有效轮廓（可根据需求添加日志提示）
             RCLCPP_WARN(rclcpp::get_logger("detect_node"), "未检测到己方机器人");
@@ -288,7 +302,6 @@ private:
                 area_contour.emplace_back(area, contour);
             }
         }
-
         // 3. 按面积降序排序（从大到小）
         std::sort(area_contour.begin(), area_contour.end(),
                   [](const auto& a, const auto& b) {
@@ -348,6 +361,32 @@ private:
                 }
             }
         }
+        // 5. 发布敌方机器人信息
+        auto robots_msg = std::make_shared<mapping::msg::Robots>();
+        robots_msg->my_robot.x=map.self_robot.position.x;
+        robots_msg->my_robot.y=map.self_robot.position.y;
+        robots_msg->my_robot.isalive = true;
+        robots_msg->my_robot.blood=map.self_robot.blood;
+        robots_msg->my_robot.bullets=map.self_robot.bullet;
+        robots_msg->my_robot.type=1;
+        robots_msg->my_robot.robot_id="my_robot";
+        robots_msg->enemy_sentry1.robot_id="enemy_robot_1";
+        robots_msg->enemy_sentry1.x=map.enemy_robot_1.position.x;
+        robots_msg->enemy_sentry1.y=map.enemy_robot_1.position.y;
+        robots_msg->enemy_sentry1.isalive=map.enemy_robot_1.isalive;
+        robots_msg->enemy_sentry1.type=2;
+        robots_msg->enemy_sentry2.robot_id="enemy_robot_2";
+        robots_msg->enemy_sentry2.x=map.enemy_robot_2.position.x;
+        robots_msg->enemy_sentry2.y=map.enemy_robot_2.position.y;
+        robots_msg->enemy_sentry2.isalive=map.enemy_robot_2.isalive;
+        robots_msg->enemy_sentry2.type=2;
+        //robots_msg->enemy_guard = map.enemy_guard;
+        robots_msg->enemy_guard.robot_id="enemy_guard";
+        robots_msg->enemy_guard.x=map.enemy_guard.position.x;
+        robots_msg->enemy_guard.y=map.enemy_guard.position.y;
+        robots_msg->enemy_guard.isalive=map.enemy_guard.isalive;
+        robots_msg->enemy_guard.type=3;
+        robots_pub_->publish(*robots_msg);
     }
 
     // -------------------------- 原有：构建占据栅格矩阵 --------------------------
@@ -363,7 +402,6 @@ private:
         // 缩小栅格分辨率（1/4），减少数据量
         cv::resize(grid, grid, cv::Size(), 0.25, 0.25, cv::INTER_NEAREST);
     }
-
     // -------------------------- 优化：栅格地图发布（整合制图检测） --------------------------
     void publish_occupancy_grid(const NavigationMap& map) {
         // 1. 构建OccupancyGrid消息
@@ -424,7 +462,7 @@ private:
 
             // 若连续无变化达到20次：停止制图
             if (consecutive_no_change_count_ >= max_no_change_count_) {
-                is_mapping_stopped_ = true;
+                is_mapping_stopped_ = true;//***停止制图
                 RCLCPP_WARN(this->get_logger(), "连续%d次合格地图无明显变化，停止制图！", max_no_change_count_);
             }
 
@@ -451,7 +489,6 @@ private:
         }
 
         // Step 2: 显示并保存图像（仅首次处理保存）
-        static bool is_image_saved = false;
         if (!is_image_saved) {
             print_cv_picture(cv_ptr);
             is_image_saved = true;
@@ -470,7 +507,7 @@ private:
     // 1. 订阅者与发布者
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
     rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;
-
+    rclcpp::Publisher<mapping::msg::Robots>::SharedPtr robots_pub_;
     // 2. 制图检测参数（新增）
     double obstacle_ratio_threshold_;       // 障碍物占比阈值（合格地图条件）
     int max_no_change_count_;               // 连续无变化次数上限（停止制图条件）

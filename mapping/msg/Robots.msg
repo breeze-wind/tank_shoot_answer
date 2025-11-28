@@ -1,5 +1,4 @@
-float64 x
-float64 y
-bool isalive
-int32 blood
-int32 bullets
+Robot my_robot
+Robot enemy_sentry1
+Robot enemy_sentry2
+Robot enemy_guard

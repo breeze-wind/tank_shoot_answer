@@ -1,0 +1,126 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Help Height: 78
+    Property Tree Widget:
+      Expanded:
+        - /TF1
+        - /TF1/Frames1
+        - /Map1
+        - /Global Costmap1
+        - /Local Costmap1
+      Splitter Ratio: 0.5
+  - Class: rviz_common/Selection
+    Name: Selection
+  - Class: rviz_common/Tool Properties
+    Name: Tool Properties
+    Expanded:
+      - /2D Goal Pose1
+    Splitter Ratio: 0.588679
+  - Class: rviz_common/Views
+    Name: Views
+    Expanded:
+      - /Current View1
+    Splitter Ratio: 0.5
+
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Background Color: {R: 48, G: 48, B: 48}
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetGoal
+      Name: 2D Goal Pose
+      Topic: /goal_pose
+    - Class: rviz_default_plugins/SetMap
+      Name: Publish Point
+  Displays:
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Topic: /map
+      Color Scheme: map
+
+    - Class: rviz_default_plugins/Path
+      Name: Global Path
+      Enabled: true
+      Topic: /plan
+      Line Style: Lines
+      Line Width: 0.05
+      Color: {R: 25, G: 255, B: 0, A: 1}
+
+    - Class: rviz_default_plugins/Path
+      Name: Local Path
+      Enabled: true
+      Topic: /local_plan
+      Line Style: Lines
+      Line Width: 0.05
+      Color: {R: 255, G: 210, B: 0, A: 1}
+
+    - Class: rviz_default_plugins/Map
+      Name: Global Costmap
+      Enabled: true
+      Topic: /global_costmap/costmap
+      Color Scheme: costmap
+
+    - Class: rviz_default_plugins/Map
+      Name: Local Costmap
+      Enabled: true
+      Topic: /local_costmap/costmap
+      Color Scheme: costmap
+
+    - Class: rviz_default_plugins/Odometry
+      Name: Odom
+      Enabled: true
+      Topic: /odom
+      Color: {R: 255, G: 25, B: 25, A: 1}
+      Shape: Arrow
+
+    - Class: rviz_default_plugins/Pose
+      Name: Robot Pose
+      Enabled: true
+      Topic: /amcl_pose
+      Shape: Arrow
+      Color: {R: 0, G: 255, B: 255, A: 1}
+      Arrow Length: 0.4
+
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Robot Description: ""   # 你没有 URDF，保持空即可
+      Visual Enabled: false
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      TF Prefix: ""
+
+  Enabled: true
+  Name: Visualization Manager
+
+Window Geometry:
+  Height: 1000
+  Width: 1600
+  X: 50
+  Y: 50
+  Displays:
+    collapsed: false
+  Tool Properties:
+    collapsed: false
+  Views:
+    collapsed: false
+  Selection:
+    collapsed: false
